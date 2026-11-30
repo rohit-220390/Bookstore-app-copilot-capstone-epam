@@ -69,12 +69,11 @@ function renderStars(
   legend.textContent = 'Customer Reviews';
   wrapper.appendChild(legend);
 
-  // Label just shows the tier number; the underlying filter still buckets it exclusively
-  // (see searchBooks in query-builder.ts) — e.g. "3★" matches ratings [3, 4) only.
+  // Each label denotes a cumulative threshold: the selected rating and above.
   for (const rating of ratings) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = `${rating}\u2605`;
+    button.textContent = `${rating}\u2605+`;
     button.className = rating === active ? 'star active' : 'star';
     button.addEventListener('click', () => onSelect(rating));
     wrapper.appendChild(button);
@@ -163,7 +162,19 @@ function render(): void {
   resultsEl.innerHTML = '';
   for (const book of view.getItems()) {
     const li = document.createElement('li');
-    li.textContent = `${book.title} \u2014 ${book.format}, ${book.language}, \u2605${book.averageRating.toFixed(1)}, $${book.price.toFixed(2)}`;
+    const addSpan = (parent: HTMLElement, className: string, text: string): void => {
+      const span = document.createElement('span');
+      span.className = className;
+      span.textContent = text;
+      parent.appendChild(span);
+    };
+    addSpan(li, 'book-title', book.title);
+    addSpan(li, 'book-meta', `${book.format} \u00B7 ${book.language}`);
+    const footer = document.createElement('div');
+    footer.className = 'book-footer';
+    addSpan(footer, 'book-rating', `\u2605 ${book.averageRating.toFixed(1)}`);
+    addSpan(footer, 'book-price', `$${book.price.toFixed(2)}`);
+    li.appendChild(footer);
     resultsEl.appendChild(li);
   }
 }

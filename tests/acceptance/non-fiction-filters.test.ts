@@ -1,3 +1,4 @@
+import type { BookCategory } from '../../src/catalog/book.js';
 import { getFilterOptions } from '../../src/catalog/filter-catalog.js';
 import { seedBooks } from '../../src/catalog/seed-data.js';
 import { handleSearchRequest } from '../../src/api/search-endpoint.js';
@@ -6,10 +7,33 @@ import { SearchFiltersPanel } from '../../src/web/search-filters-panel.js';
 import { ResultsView, type SearchFn } from '../../src/web/results-view.js';
 
 /**
- * One test per Gherkin scenario in docs/requirements.md (EPMCDMETST-52015), run against the
- * real in-memory catalog + full search stack — no test doubles.
+ * Scenario-oriented integration checks for EPMCDMETST-52015 using the real search stack.
+ * Presentation/connected-port reconstruction is not browser-refresh or full-story certification.
  */
 describe('EPMCDMETST-52015 acceptance criteria', () => {
+  const ratingCases: { category: BookCategory; three: string[]; four: string[] }[] = [
+    {
+      category: 'non-fiction',
+      three: ['nf1', 'nf2', 'nf3', 'nf5', 'nf6', 'nf7', 'nf8', 'nf9', 'nf10', 'nf11'],
+      four: ['nf1', 'nf3', 'nf6', 'nf7', 'nf9', 'nf11'],
+    },
+    {
+      category: 'fiction',
+      three: ['f1', 'f2', 'f3', 'f5', 'f6', 'f7', 'f8', 'f9', 'f10'],
+      four: ['f1', 'f3', 'f6', 'f8', 'f10'],
+    },
+  ];
+
+  function nextUpdate(view: ResultsView): Promise<void> {
+    return new Promise<void>((resolve) => view.onUpdate(resolve));
+  }
+
+  function expectResults(view: ResultsView, ids: string[]): void {
+    expect(view.getError()).toBeUndefined();
+    expect(view.getItems().map((book) => book.id)).toEqual(ids);
+    expect(view.getTotal()).toBe(ids.length);
+  }
+
   it('Scenario: Filter availability on Non-Fiction results', () => {
     const options = getFilterOptions('non-fiction');
     expect(options.format.length).toBeGreaterThan(0);
@@ -46,16 +70,21 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
     }
   });
 
-  it('Scenario: Customer Reviews filter works', () => {
-    const fourPlus = handleSearchRequest(seedBooks, { category: 'non-fiction', minRating: '4' });
-    const threePlus = handleSearchRequest(seedBooks, { category: 'non-fiction', minRating: '3' });
+  it.each(ratingCases)('Scenario: Customer Reviews filter works — $category cumulative membership', ({ category, three, four }) => {
+    const fourPlus = handleSearchRequest(seedBooks, { category, minRating: '4' });
+    const threePlus = handleSearchRequest(seedBooks, { category, minRating: '3' });
     expect(fourPlus.status).toBe(200);
     expect(threePlus.status).toBe(200);
     if (fourPlus.status === 200 && threePlus.status === 200) {
-      expect(fourPlus.body.items.every((b) => b.averageRating >= 4)).toBe(true);
-      // "3-stars" is an exclusive bucket ([3, 4)): it excludes both sub-3 and 4+ rated books.
-      expect(threePlus.body.items.every((b) => b.averageRating >= 3 && b.averageRating < 4)).toBe(true);
-      expect(threePlus.body.items.find((b) => b.id === 'nf4')).toBeUndefined();
+      expect(fourPlus.body.items.map((b) => b.id)).toEqual(four);
+      expect(fourPlus.body.total).toBe(four.length);
+      expect(threePlus.body.items.map((b) => b.id)).toEqual(three);
+      expect(threePlus.body.total).toBe(three.length);
+      expect(threePlus.body.items.map((b) => b.id)).toEqual(expect.arrayContaining(four));
+      if (category === 'non-fiction') {
+        expect(threePlus.body.items.map((b) => b.id)).toContain('nf1');
+        expect(threePlus.body.items.map((b) => b.id)).not.toContain('nf4');
+      }
     }
   });
 
@@ -77,6 +106,84 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
     return response.body;
   };
 
+  it.each(ratingCases)('replaces 3→4→3 and ignores the active star in $category (TASK-028)', async ({ category, three, four }) => {
+    const observedSearch = jest.fn(searchViaApi);
+    const panel = new SearchFiltersPanel(category);
+    const changes = jest.fn();
+    panel.onChange(changes);
+    const view = new ResultsView(panel, observedSearch);
+    await view.refresh();
+
+    for (const rating of [3, 4, 3] as const) {
+      const updated = nextUpdate(view);
+      panel.clickStar(rating);
+      await updated;
+      expect(panel.getSelectedFilters()).toEqual({ minRating: rating });
+      expectResults(view, rating === 3 ? three : four);
+      expect(observedSearch).toHaveBeenLastCalledWith(category, { minRating: rating }, 1);
+    }
+
+    expect(changes).toHaveBeenCalledTimes(3);
+    expect(observedSearch).toHaveBeenCalledTimes(4);
+    panel.clickStar(3);
+    expect(changes).toHaveBeenCalledTimes(3);
+    expect(observedSearch).toHaveBeenCalledTimes(4);
+    expect(panel.getSelectedFilters()).toEqual({ minRating: 3 });
+    expectResults(view, three);
+  });
+
+  it('replays cumulative rating/sort, then clears both through a connected port (TASK-028)', async () => {
+    const persistence = new InMemoryFilterPersistence();
+    const observedSearch = jest.fn(searchViaApi);
+    const panel = new SearchFiltersPanel('non-fiction');
+    const view = new ResultsView(panel, observedSearch, persistence);
+    const sortedIds = ['nf6', 'nf1', 'nf10', 'nf9', 'nf11', 'nf7', 'nf2', 'nf5', 'nf8', 'nf3'];
+    const allIds = ['nf1', 'nf2', 'nf3', 'nf4', 'nf5', 'nf6', 'nf7', 'nf8', 'nf9', 'nf10', 'nf11', 'nf12'];
+    await view.refresh();
+
+    const rated = nextUpdate(view);
+    panel.clickStar(3);
+    await rated;
+    expectResults(view, ratingCases[0].three);
+    expect(observedSearch).toHaveBeenLastCalledWith('non-fiction', { minRating: 3 }, 1);
+
+    const sorted = nextUpdate(view);
+    panel.selectSort('price-high-to-low');
+    await sorted;
+    const selections = { minRating: 3, sort: 'price-high-to-low' } as const;
+    expect(panel.getSelectedFilters()).toEqual(selections);
+    expect(persistence.load('non-fiction')).toEqual(selections);
+    expectResults(view, sortedIds);
+    expect(observedSearch).toHaveBeenLastCalledWith('non-fiction', selections, 1);
+
+    // Constructor hydration starts an async search; subscribe before its completion.
+    const restoredPanel = new SearchFiltersPanel('non-fiction');
+    const restoredView = new ResultsView(restoredPanel, observedSearch, persistence);
+    await nextUpdate(restoredView);
+    expect(restoredPanel.getSelectedFilters()).toEqual(selections);
+    expectResults(restoredView, sortedIds);
+    expect(observedSearch).toHaveBeenLastCalledWith('non-fiction', selections, 1);
+
+    const changes = jest.fn();
+    restoredPanel.onChange(changes);
+    const cleared = nextUpdate(restoredView);
+    restoredView.clearFilters();
+    await cleared;
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect(changes).toHaveBeenLastCalledWith({});
+    expect(restoredPanel.getSelectedFilters()).toEqual({});
+    expect(persistence.load('non-fiction')).toEqual({});
+    expectResults(restoredView, allIds);
+    expect(observedSearch).toHaveBeenLastCalledWith('non-fiction', {}, 1);
+
+    const clearedPanel = new SearchFiltersPanel('non-fiction');
+    const clearedView = new ResultsView(clearedPanel, observedSearch, persistence);
+    await clearedView.refresh();
+    expect(clearedPanel.getSelectedFilters()).toEqual({});
+    expectResults(clearedView, allIds);
+    expect(observedSearch).toHaveBeenLastCalledWith('non-fiction', {}, 1);
+  });
+
   it('Scenario: Clear all filters', async () => {
     const panel = new SearchFiltersPanel('non-fiction');
     const view = new ResultsView(panel, searchViaApi);
@@ -94,7 +201,7 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
     expect(view.getTotal()).toBe(unfilteredTotal);
   });
 
-  it('Scenario: Filter state is preserved after page refresh', async () => {
+  it('Scenario: Filter state is preserved after page refresh — connected-port reconstruction only', async () => {
     const persistence: FilterStatePort = new InMemoryFilterPersistence();
 
     const firstPanel = new SearchFiltersPanel('non-fiction');
@@ -103,7 +210,7 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
     firstPanel.selectFormat('hardcover');
     await Promise.resolve();
 
-    // Simulate a page refresh: brand-new panel/view instances reading from the same persistence port.
+    // Reconstruct presentation objects with the same port; this does not exercise browser wiring.
     const refreshedPanel = new SearchFiltersPanel('non-fiction');
     const refreshedView = new ResultsView(refreshedPanel, searchViaApi, persistence);
     await Promise.resolve();
