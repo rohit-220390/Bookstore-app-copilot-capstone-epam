@@ -60,9 +60,16 @@ export function createAppServer(catalog: Book[]): Server {
       }
 
       if (url.pathname === '/api/search') {
-        const rawQuery: Record<string, string | undefined> = {};
+        if ((req.url ?? '').length > 8 * 1024) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { code: 'INVALID_FILTER', message: 'Query string exceeds size limit', field: 'query' } }));
+          return;
+        }
+        const rawQuery: Record<string, string | string[] | undefined> = {};
         for (const key of ['category', 'format', 'language', 'publicationDate', 'minRating', 'page', 'limit', 'sort']) {
-          rawQuery[key] = url.searchParams.get(key) ?? undefined;
+          const values = url.searchParams.getAll(key);
+          if (values.length === 1) rawQuery[key] = values[0];
+          else if (values.length > 1) rawQuery[key] = values;
         }
         const { status, body } = handleSearchRequest(catalog, rawQuery);
         res.writeHead(status, { 'Content-Type': 'application/json' });

@@ -43,7 +43,7 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
   });
 
   it('Scenario: Book Format filter works', () => {
-    const response = handleSearchRequest(seedBooks, { category: 'non-fiction', format: 'hardcover' });
+    const response = handleSearchRequest(seedBooks, { category: 'non-fiction', format: ['hardcover'] });
     expect(response.status).toBe(200);
     if (response.status === 200) {
       expect(response.body.items.length).toBeGreaterThan(0);
@@ -52,7 +52,7 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
   });
 
   it('Scenario: Language filter works', () => {
-    const response = handleSearchRequest(seedBooks, { category: 'non-fiction', language: 'spanish' });
+    const response = handleSearchRequest(seedBooks, { category: 'non-fiction', language: ['spanish'] });
     expect(response.status).toBe(200);
     if (response.status === 200) {
       expect(response.body.items.length).toBeGreaterThan(0);
@@ -70,9 +70,9 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
     }
   });
 
-  it.each(ratingCases)('Scenario: Customer Reviews filter works — $category cumulative membership', ({ category, three, four }) => {
-    const fourPlus = handleSearchRequest(seedBooks, { category, minRating: '4' });
-    const threePlus = handleSearchRequest(seedBooks, { category, minRating: '3' });
+  it.each(ratingCases)('Scenario: Customer Reviews filter works â€” $category cumulative membership', ({ category, three, four }) => {
+    const fourPlus = handleSearchRequest(seedBooks, { category, minRating: '4', limit: '20' });
+    const threePlus = handleSearchRequest(seedBooks, { category, minRating: '3', limit: '20' });
     expect(fourPlus.status).toBe(200);
     expect(threePlus.status).toBe(200);
     if (fourPlus.status === 200 && threePlus.status === 200) {
@@ -101,12 +101,13 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
       minRating: filters.minRating !== undefined ? String(filters.minRating) : undefined,
       sort: filters.sort,
       page: String(page),
+      limit: '20',
     });
-    if (response.status !== 200) throw new Error(response.body.error);
+    if (response.status !== 200) throw new Error(response.body.error.message);
     return response.body;
   };
 
-  it.each(ratingCases)('replaces 3→4→3 and ignores the active star in $category (TASK-028)', async ({ category, three, four }) => {
+  it.each(ratingCases)('replaces 3â†’4â†’3 and ignores the active star in $category (TASK-028)', async ({ category, three, four }) => {
     const observedSearch = jest.fn(searchViaApi);
     const panel = new SearchFiltersPanel(category);
     const changes = jest.fn();
@@ -138,7 +139,7 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
     const panel = new SearchFiltersPanel('non-fiction');
     const view = new ResultsView(panel, observedSearch, persistence);
     const sortedIds = ['nf6', 'nf1', 'nf10', 'nf9', 'nf11', 'nf7', 'nf2', 'nf5', 'nf8', 'nf3'];
-    const allIds = ['nf1', 'nf2', 'nf3', 'nf4', 'nf5', 'nf6', 'nf7', 'nf8', 'nf9', 'nf10', 'nf11', 'nf12'];
+    const allSortedIds = ['nf6', 'nf1', 'nf10', 'nf9', 'nf4', 'nf11', 'nf7', 'nf2', 'nf5', 'nf8', 'nf3', 'nf12'];
     await view.refresh();
 
     const rated = nextUpdate(view);
@@ -170,18 +171,18 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
     restoredView.clearFilters();
     await cleared;
     expect(changes).toHaveBeenCalledTimes(1);
-    expect(changes).toHaveBeenLastCalledWith({});
-    expect(restoredPanel.getSelectedFilters()).toEqual({});
-    expect(persistence.load('non-fiction')).toEqual({});
-    expectResults(restoredView, allIds);
-    expect(observedSearch).toHaveBeenLastCalledWith('non-fiction', {}, 1);
+    expect(changes).toHaveBeenLastCalledWith({ sort: 'price-high-to-low' });
+    expect(restoredPanel.getSelectedFilters()).toEqual({ sort: 'price-high-to-low' });
+    expect(persistence.load('non-fiction')).toEqual({ sort: 'price-high-to-low' });
+    expectResults(restoredView, allSortedIds);
+    expect(observedSearch).toHaveBeenLastCalledWith('non-fiction', { sort: 'price-high-to-low' }, 1);
 
     const clearedPanel = new SearchFiltersPanel('non-fiction');
     const clearedView = new ResultsView(clearedPanel, observedSearch, persistence);
     await clearedView.refresh();
-    expect(clearedPanel.getSelectedFilters()).toEqual({});
-    expectResults(clearedView, allIds);
-    expect(observedSearch).toHaveBeenLastCalledWith('non-fiction', {}, 1);
+    expect(clearedPanel.getSelectedFilters()).toEqual({ sort: 'price-high-to-low' });
+    expectResults(clearedView, allSortedIds);
+    expect(observedSearch).toHaveBeenLastCalledWith('non-fiction', { sort: 'price-high-to-low' }, 1);
   });
 
   it('Scenario: Clear all filters', async () => {
@@ -201,7 +202,7 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
     expect(view.getTotal()).toBe(unfilteredTotal);
   });
 
-  it('Scenario: Filter state is preserved after page refresh — connected-port reconstruction only', async () => {
+  it('Scenario: Filter state is preserved after page refresh â€” connected-port reconstruction only', async () => {
     const persistence: FilterStatePort = new InMemoryFilterPersistence();
 
     const firstPanel = new SearchFiltersPanel('non-fiction');
@@ -215,7 +216,7 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
     const refreshedView = new ResultsView(refreshedPanel, searchViaApi, persistence);
     await Promise.resolve();
 
-    expect(refreshedPanel.getSelectedFilters()).toEqual({ format: 'hardcover' });
+    expect(refreshedPanel.getSelectedFilters()).toEqual({ format: ['hardcover'] });
     expect(refreshedView.getItems().every((b) => b.format === 'hardcover')).toBe(true);
   });
 
@@ -223,7 +224,7 @@ describe('EPMCDMETST-52015 acceptance criteria', () => {
     // Apply filter to Non-Fiction results
     const response = handleSearchRequest(seedBooks, {
       category: 'non-fiction',
-      format: 'ebook',
+      format: ['ebook'],
       sort: 'price-high-to-low',
     });
     

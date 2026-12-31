@@ -22,11 +22,13 @@ function sanitizeFilters(category: BookCategory, filters: SelectedFilters): Sele
   const sortOptions = getSortOptions(category);
   const sanitized: SelectedFilters = {};
 
-  if (filters.format !== undefined && (options.format as string[]).includes(filters.format)) {
-    sanitized.format = filters.format;
+  if (Array.isArray(filters.format)) {
+    const formats = [...new Set(filters.format)].filter((value) => (options.format as string[]).includes(value)).slice(0, 4);
+    if (formats.length) sanitized.format = formats;
   }
-  if (filters.language !== undefined && (options.language as string[]).includes(filters.language)) {
-    sanitized.language = filters.language;
+  if (Array.isArray(filters.language)) {
+    const languages = [...new Set(filters.language)].filter((value) => (options.language as string[]).includes(value)).slice(0, 4);
+    if (languages.length) sanitized.language = languages;
   }
   if (filters.publicationDate !== undefined && (options.publicationDate as string[]).includes(filters.publicationDate)) {
     sanitized.publicationDate = filters.publicationDate;

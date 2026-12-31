@@ -37,7 +37,7 @@ describe('ResultsView', () => {
     await Promise.resolve(); // let the async onChange handler's refresh() settle
 
     expect(view.getPage()).toBe(1);
-    expect(search).toHaveBeenCalledWith('non-fiction', { format: 'hardcover' }, 1);
+    expect(search).toHaveBeenCalledWith('non-fiction', { format: ['hardcover'] }, 1);
   });
 
   it('keeps previously displayed items when a refresh fails', async () => {
@@ -57,7 +57,7 @@ describe('ResultsView', () => {
 
   it('restores previously saved filters on construction (Scenario: Filter state is preserved after page refresh)', async () => {
     const persistence = new InMemoryFilterPersistence();
-    persistence.save('non-fiction', { format: 'hardcover' });
+    persistence.save('non-fiction', { format: ['hardcover'] });
     const search = jest.fn(async (): Promise<SearchResultPage> => ({ items: [sampleBook], total: 1, page: 1, limit: 20 }));
 
     // Simulates a fresh page load: a brand-new panel/view pair reading from the same persistence port.
@@ -65,8 +65,8 @@ describe('ResultsView', () => {
     const view = new ResultsView(panel, search, persistence);
     await Promise.resolve();
 
-    expect(panel.getSelectedFilters()).toEqual({ format: 'hardcover' });
-    expect(search).toHaveBeenCalledWith('non-fiction', { format: 'hardcover' }, 1);
+    expect(panel.getSelectedFilters()).toEqual({ format: ['hardcover'] });
+    expect(search).toHaveBeenCalledWith('non-fiction', { format: ['hardcover'] }, 1);
     expect(view.getItems()).toEqual([sampleBook]);
   });
 
@@ -79,7 +79,7 @@ describe('ResultsView', () => {
     panel.selectLanguage('spanish');
     await Promise.resolve();
 
-    expect(persistence.load('non-fiction')).toEqual({ language: 'spanish' });
+    expect(persistence.load('non-fiction')).toEqual({ language: ['spanish'] });
   });
 
   it('clearFilters() clears the persisted state too, so a later refresh does not restore old filters (DR-008)', async () => {

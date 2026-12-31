@@ -1,5 +1,5 @@
 import type { Book } from '../catalog/book.js';
-import type { ValidatedSearchFilters } from './validate-filters.js';
+import { SearchValidationError, type ValidatedSearchFilters } from './validate-filters.js';
 import { isWithinPublicationWindow } from './date-filter.js';
 import type { SortOption } from '../catalog/filter-catalog.js';
 
@@ -16,22 +16,22 @@ export interface SearchResult {
 }
 
 const MAX_LIMIT = 100;
-const DEFAULT_LIMIT = 20;
+const DEFAULT_LIMIT = 5;
 const DEFAULT_PAGE = 1;
 
-/** Validates and normalizes raw page/limit query params (per docs/design-review.md DR-006): rejects non-positive-integer values, clamps limit to MAX_LIMIT. */
 export function parsePagination(rawPage?: string, rawLimit?: string): Pagination {
+  if (rawPage !== undefined && (!/^[1-9]\d*$/.test(rawPage) || !Number.isSafeInteger(Number(rawPage)))) {
+    throw new SearchValidationError({ code: 'INVALID_PAGE', message: 'Invalid page', field: 'page' });
+  }
+  if (rawLimit !== undefined && (!/^[1-9]\d*$/.test(rawLimit) || !Number.isSafeInteger(Number(rawLimit)))) {
+    throw new SearchValidationError({ code: 'INVALID_LIMIT', message: 'Invalid limit', field: 'limit' });
+  }
   const page = rawPage === undefined ? DEFAULT_PAGE : Number(rawPage);
   const limit = rawLimit === undefined ? DEFAULT_LIMIT : Number(rawLimit);
-
-  if (!Number.isInteger(page) || page < 1) {
-    throw new Error(`Invalid page: ${String(rawPage)}`);
+  if (limit < 1 || limit > MAX_LIMIT) {
+    throw new SearchValidationError({ code: 'INVALID_LIMIT', message: 'Limit must be between 1 and 100', field: 'limit' });
   }
-  if (!Number.isInteger(limit) || limit < 1) {
-    throw new Error(`Invalid limit: ${String(rawLimit)}`);
-  }
-
-  return { page, limit: Math.min(limit, MAX_LIMIT) };
+  return { page, limit };
 }
 
 /**
@@ -79,8 +79,8 @@ export function searchBooks(
   // Step 1: Filter
   const matched = catalog.filter((book) => {
     if (book.category !== filters.category) return false;
-    if (filters.format && book.format !== filters.format) return false;
-    if (filters.language && book.language !== filters.language) return false;
+    if (filters.format?.length && !filters.format.includes(book.format)) return false;
+    if (filters.language?.length && !filters.language.includes(book.language)) return false;
     if (
       filters.publicationDate &&
       !isWithinPublicationWindow(book.publicationDate, filters.publicationDate, referenceTime)

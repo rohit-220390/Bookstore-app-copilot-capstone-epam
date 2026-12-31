@@ -159,6 +159,18 @@ select:focus-visible {
   margin-bottom: 1rem;
 }
 
+.loading, .notice {
+  border-radius: 8px;
+  padding: 0.6rem 0.9rem;
+  margin-bottom: 1rem;
+}
+.loading { color: var(--brand-dark); background: var(--brand-soft); }
+.notice { color: #78350f; background: #fffbeb; border: 1px solid #fde68a; }
+#retry { margin: 0 0 1rem; }
+.pagination { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: 1rem; }
+.pagination button { padding: 0.45rem 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.pagination button:disabled { opacity: 0.45; cursor: not-allowed; }
+
 #summary { color: var(--muted); font-weight: 600; margin: 0 0 0.75rem; }
 
 #results {

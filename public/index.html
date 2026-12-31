@@ -18,9 +18,17 @@
     <div class="filters" id="filters"></div>
     <button type="button" id="clear-all">Clear All Filters</button>
 
+    <div id="loading" class="loading" hidden>Loading...</div>
+    <div id="notice" class="notice" hidden></div>
     <div id="error" class="error" hidden></div>
+    <button type="button" id="retry" hidden>Retry</button>
     <p id="summary"></p>
     <ul id="results"></ul>
+    <div id="pagination" class="pagination">
+      <button type="button" id="previous">Previous</button>
+      <span id="page-display"></span>
+      <button type="button" id="next">Next</button>
+    </div>
   </div>
 
   <script type="module" src="/app/web/browser-app.js"></script>

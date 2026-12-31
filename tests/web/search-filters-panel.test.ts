@@ -13,20 +13,22 @@ describe('SearchFiltersPanel', () => {
     expect(fiction.getSortOptions()).toEqual(nonFiction.getSortOptions());
   });
 
-  it('single-selects format: choosing a new value replaces the previous one', () => {
+  it('multi-selects format and toggles values', () => {
     const panel = new SearchFiltersPanel('non-fiction');
     panel.selectFormat('hardcover');
     panel.selectFormat('ebook');
-    expect(panel.getSelectedFilters().format).toBe('ebook');
+    expect(panel.getSelectedFilters().format).toEqual(['hardcover', 'ebook']);
+    panel.selectFormat('hardcover');
+    expect(panel.getSelectedFilters().format).toEqual(['ebook']);
   });
 
-  it('single-selects language and publicationDate', () => {
+  it('multi-selects language and single-selects publicationDate', () => {
     const panel = new SearchFiltersPanel('non-fiction');
     panel.selectLanguage('english');
     panel.selectLanguage('french');
     panel.selectPublicationDate('last-30-days');
     panel.selectPublicationDate('last-year');
-    expect(panel.getSelectedFilters()).toEqual({ language: 'french', publicationDate: 'last-year' });
+    expect(panel.getSelectedFilters()).toEqual({ language: ['english', 'french'], publicationDate: 'last-year' });
   });
 
   it('clicking a star sets the minRating threshold, replacing a prior selection', () => {
@@ -51,10 +53,10 @@ describe('SearchFiltersPanel', () => {
     const listener = jest.fn();
     panel.onChange(listener);
     panel.selectFormat('paperback');
-    expect(listener).toHaveBeenCalledWith({ format: 'paperback' });
+    expect(listener).toHaveBeenCalledWith({ format: ['paperback'] });
   });
 
-  it('clearAll() resets every selection including sort and emits an empty filter set (Scenario: Clear all filters + DR-017)', () => {
+  it('clearAll() clears filters while preserving sort', () => {
     const panel = new SearchFiltersPanel('non-fiction');
     const listener = jest.fn();
     panel.selectFormat('hardcover');
@@ -65,8 +67,8 @@ describe('SearchFiltersPanel', () => {
 
     panel.clearAll();
 
-    expect(panel.getSelectedFilters()).toEqual({});
-    expect(listener).toHaveBeenCalledWith({});
+    expect(panel.getSelectedFilters()).toEqual({ sort: 'price-high-to-low' });
+    expect(listener).toHaveBeenCalledWith({ sort: 'price-high-to-low' });
   });
 
   it('selectSort() updates the sort selection and emits through onChange (TASK-018)', () => {
@@ -92,9 +94,9 @@ describe('SearchFiltersPanel', () => {
     const listener = jest.fn();
     panel.onChange(listener);
 
-    panel.setSelectedFilters({ format: 'audiobook', minRating: 3 });
+    panel.setSelectedFilters({ format: ['audiobook'], minRating: 3 });
 
-    expect(panel.getSelectedFilters()).toEqual({ format: 'audiobook', minRating: 3 });
-    expect(listener).toHaveBeenCalledWith({ format: 'audiobook', minRating: 3 });
+    expect(panel.getSelectedFilters()).toEqual({ format: ['audiobook'], minRating: 3 });
+    expect(listener).toHaveBeenCalledWith({ format: ['audiobook'], minRating: 3 });
   });
 });

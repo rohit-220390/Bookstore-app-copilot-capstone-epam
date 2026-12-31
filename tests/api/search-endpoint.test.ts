@@ -46,14 +46,14 @@ describe('handleSearchRequest', () => {
   it.each(ratingCases)('returns cumulative $category rating=$rating page=$page (TASK-027)', (testCase) => {
     const response = handleSearchRequest(ratingCatalog, Object.fromEntries(ratingQuery(testCase)));
     expect(response.status).toBe(200);
-    if (response.status !== 200) throw new Error(response.body.error);
+    if (response.status !== 200) throw new Error(response.body.error.message);
     expectRatingPage(response.body, testCase);
   });
 
   it('returns 400 when category is missing', () => {
     const response = handleSearchRequest(catalog, {});
     expect(response.status).toBe(400);
-    expect(response.body).toEqual({ error: 'Missing required query parameter: category' });
+    if (response.status !== 200) expect(response.body.error).toMatchObject({ field: 'category' });
   });
 
   it('returns 400 for an invalid category', () => {
@@ -66,8 +66,19 @@ describe('handleSearchRequest', () => {
     expect(response.status).toBe(400);
   });
 
+  it('returns an empty success only on page one when filters match no books', () => {
+    const firstPage = handleSearchRequest(catalog, { category: 'non-fiction', format: 'audiobook' });
+    expect(firstPage).toEqual({ status: 200, body: { items: [], total: 0, page: 1, limit: 5 } });
+
+    const laterPage = handleSearchRequest(catalog, { category: 'non-fiction', format: 'audiobook', page: '2' });
+    expect(laterPage).toEqual({
+      status: 400,
+      body: { error: { code: 'PAGE_OUT_OF_RANGE', message: 'Page is outside available results', field: 'page' } },
+    });
+  });
+
   it('returns 200 with matching results for a valid request', () => {
-    const response = handleSearchRequest(catalog, { category: 'non-fiction', format: 'hardcover' });
+    const response = handleSearchRequest(catalog, { category: 'non-fiction', format: ['hardcover'] });
     expect(response.status).toBe(200);
     expect(response.status === 200 && response.body.items.map((b) => b.id)).toEqual(['1']);
   });
@@ -79,15 +90,13 @@ describe('handleSearchRequest', () => {
     expect(response.status === 200 && response.body.items.map((b) => b.id)).toEqual(['2', '1']);
   });
 
-  it('defaults to relevance (unsorted) for invalid sort values (DR-014)', () => {
+  it('rejects invalid sort values instead of falling back', () => {
     const response = handleSearchRequest(catalog, { category: 'non-fiction', sort: 'invalid-sort' });
-    expect(response.status).toBe(200);
-    // Should return in catalog order when sort is relevance/invalid
-    expect(response.status === 200 && response.body.items.map((b) => b.id)).toEqual(['1', '2']);
+    expect(response.status).toBe(400);
   });
 
   it('applies sorting after filtering (DR-013 execution order)', () => {
-    const response = handleSearchRequest(catalog, { category: 'non-fiction', format: 'paperback', sort: 'price-high-to-low' });
+    const response = handleSearchRequest(catalog, { category: 'non-fiction', format: ['paperback'], sort: 'price-high-to-low' });
     expect(response.status).toBe(200);
     // Only paperback (id '2') matches the filter, so only one result despite sorting
     expect(response.status === 200 && response.body.items.map((b) => b.id)).toEqual(['2']);
@@ -115,6 +124,28 @@ describe('GET /api/search (integration)', () => {
     expectRatingPage(body, testCase);
   });
 
+  it('parses repeated filters and enforces empty-result page boundaries over HTTP', async () => {
+    const repeated = await fetch(`${baseUrl}/api/search?category=non-fiction&format=hardcover&format=paperback`);
+    expect(repeated.status).toBe(200);
+    expect(((await repeated.json()) as SearchResult).items.map((book) => book.id)).toEqual(['1', '2']);
+
+    const emptyFirst = await fetch(`${baseUrl}/api/search?category=non-fiction&format=audiobook`);
+    expect(emptyFirst.status).toBe(200);
+    expect(await emptyFirst.json()).toMatchObject({ items: [], total: 0, page: 1, limit: 5 });
+
+    const emptyLater = await fetch(`${baseUrl}/api/search?category=non-fiction&format=audiobook&page=2`);
+    expect(emptyLater.status).toBe(400);
+    expect(await emptyLater.json()).toMatchObject({ error: { code: 'PAGE_OUT_OF_RANGE', field: 'page' } });
+  });
+
+  it('rejects an exactly 8 KiB query only when the limit is exceeded', async () => {
+    const prefix = '/api/search?category=non-fiction&unused=';
+    const exact = await fetch(`${baseUrl}${prefix}${'x'.repeat(8 * 1024 - prefix.length)}`);
+    expect(exact.status).toBe(200);
+    const over = await fetch(`${baseUrl}${prefix}${'x'.repeat(8 * 1024 + 1 - prefix.length)}`);
+    expect(over.status).toBe(400);
+  });
+
   it('returns filtered results for a valid query', async () => {
     const res = await fetch(`${baseUrl}/api/search?category=non-fiction&language=spanish`);
     expect(res.status).toBe(200);
@@ -133,8 +164,8 @@ describe('GET /api/search (integration)', () => {
   it('returns a 400 JSON error for a missing category', async () => {
     const res = await fetch(`${baseUrl}/api/search`);
     expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toMatch(/category/i);
+    const body = (await res.json()) as { error: { code: string; message: string; field: string } };
+    expect(body.error.field).toBe('category');
   });
 
   it('returns 404 for an unknown route', async () => {

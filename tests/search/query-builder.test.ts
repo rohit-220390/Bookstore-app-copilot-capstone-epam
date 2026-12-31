@@ -1,4 +1,4 @@
-import type { Book, BookCategory } from '../../src/catalog/book.js';
+import type { Book, BookCategory, BookFormat, BookLanguage } from '../../src/catalog/book.js';
 import type { MinRating, SortOption } from '../../src/catalog/filter-catalog.js';
 import { parsePagination, searchBooks } from '../../src/search/query-builder.js';
 
@@ -13,12 +13,12 @@ const catalog: Book[] = [
 ];
 
 describe('parsePagination', () => {
-  it('defaults to page 1, limit 20 when omitted', () => {
-    expect(parsePagination(undefined, undefined)).toEqual({ page: 1, limit: 20 });
+  it('defaults to page 1, limit 5 when omitted', () => {
+    expect(parsePagination(undefined, undefined)).toEqual({ page: 1, limit: 5 });
   });
 
-  it('clamps limit to the max of 100', () => {
-    expect(parsePagination('1', '500')).toEqual({ page: 1, limit: 100 });
+  it('rejects a limit above 100', () => {
+    expect(() => parsePagination('1', '500')).toThrow('Limit must be');
   });
 
   it('throws on a non-integer or non-positive page', () => {
@@ -40,12 +40,12 @@ describe('searchBooks', () => {
   });
 
   it('filters by format within a category', () => {
-    const result = searchBooks(catalog, { category: 'non-fiction', format: 'ebook' }, { page: 1, limit: 20 }, NOW);
+    const result = searchBooks(catalog, { category: 'non-fiction', format: ['ebook'] }, { page: 1, limit: 20 }, NOW);
     expect(result.items.map((b) => b.id)).toEqual(['4']);
   });
 
   it('filters by language within a category', () => {
-    const result = searchBooks(catalog, { category: 'fiction', language: 'spanish' }, { page: 1, limit: 20 }, NOW);
+    const result = searchBooks(catalog, { category: 'fiction', language: ['spanish'] }, { page: 1, limit: 20 }, NOW);
     expect(result.items.map((b) => b.id)).toEqual(['2']);
   });
 
@@ -75,7 +75,7 @@ describe('searchBooks', () => {
   it('combines multiple filters', () => {
     const result = searchBooks(
       catalog,
-      { category: 'non-fiction', format: 'hardcover', minRating: 3 },
+      { category: 'non-fiction', format: ['hardcover'], minRating: 3 },
       { page: 1, limit: 20 },
       NOW,
     );
@@ -130,11 +130,11 @@ describe('searchBooks', () => {
 
     it('intersects category, rating, format and language without losing higher ratings', () => {
       const cases = [
-        { filters: { minRating: 3 as const, format: 'hardcover' as const }, expected: ['b', 'd', 'e', 'f'] },
-        { filters: { minRating: 3 as const, language: 'english' as const }, expected: ['b', 'c', 'e', 'f'] },
-        { filters: { minRating: 3 as const, format: 'hardcover' as const, language: 'english' as const }, expected: ['b', 'e', 'f'] },
-        { filters: { minRating: 4 as const, format: 'hardcover' as const, language: 'english' as const }, expected: ['e', 'f'] },
-        { filters: { minRating: 3 as const, language: 'german' as const }, expected: [] },
+        { filters: { minRating: 3 as const, format: ['hardcover'] as BookFormat[] }, expected: ['b', 'd', 'e', 'f'] },
+        { filters: { minRating: 3 as const, language: ['english'] as BookLanguage[] }, expected: ['b', 'c', 'e', 'f'] },
+        { filters: { minRating: 3 as const, format: ['hardcover'] as BookFormat[], language: ['english'] as BookLanguage[] }, expected: ['b', 'e', 'f'] },
+        { filters: { minRating: 4 as const, format: ['hardcover'] as BookFormat[], language: ['english'] as BookLanguage[] }, expected: ['e', 'f'] },
+        { filters: { minRating: 3 as const, language: ['german'] as BookLanguage[] }, expected: [] },
       ];
       for (const { filters, expected } of cases) {
         const result = searchBooks(boundaryCatalog, { category, ...filters }, { page: 1, limit: 20 }, NOW);

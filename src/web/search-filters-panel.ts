@@ -9,8 +9,8 @@ import {
 } from '../catalog/filter-catalog.js';
 
 export interface SelectedFilters {
-  format?: BookFormat;
-  language?: BookLanguage;
+  format?: BookFormat[];
+  language?: BookLanguage[];
   publicationDate?: PublicationDateWindow;
   minRating?: MinRating;
   sort?: SortOption;
@@ -19,8 +19,8 @@ export interface SelectedFilters {
 export type FilterChangeListener = (filters: SelectedFilters) => void;
 
 /**
- * Presentation logic for the shared filter panel: Format/Language/Publication Date are
- * single-select groups, Customer Reviews is a clickable star-rating control. Framework-agnostic
+ * Presentation logic for the shared filter panel: Format/Language are multi-select groups, Publication Date is single-select, and Customer Reviews
+ * is a clickable star-rating control. Framework-agnostic
  * (no DOM dependency) so any UI layer can render on top of it. Fiction and Non-Fiction both use
  * this same class, parameterized only by `category`, guaranteeing consistent behavior.
  */
@@ -48,17 +48,24 @@ export class SearchFiltersPanel {
 
   private emitChange(): void {
     const snapshot = { ...this.selected };
-    console.log('emitChange: notifying', this.listeners.length, 'listeners with:', snapshot);
     for (const listener of this.listeners) listener(snapshot);
   }
 
   selectFormat(format: BookFormat): void {
-    this.selected.format = format;
+    const current = this.selected.format ?? [];
+    this.selected.format = current.includes(format)
+      ? current.filter((value) => value !== format)
+      : [...current, format];
+    if (this.selected.format.length === 0) delete this.selected.format;
     this.emitChange();
   }
 
   selectLanguage(language: BookLanguage): void {
-    this.selected.language = language;
+    const current = this.selected.language ?? [];
+    this.selected.language = current.includes(language)
+      ? current.filter((value) => value !== language)
+      : [...current, language];
+    if (this.selected.language.length === 0) delete this.selected.language;
     this.emitChange();
   }
 
@@ -76,15 +83,13 @@ export class SearchFiltersPanel {
 
   /** Selects a sort option; emits through the same onChange path as filter selections. */
   selectSort(option: SortOption): void {
-    console.log('selectSort called with:', option);
     this.selected.sort = option;
-    console.log('About to emit change, selected:', this.selected);
     this.emitChange();
   }
 
-  /** Resets all selections including sort via the same emitChange() path as every other setter (DR-008: no bypass, so persistence stays in sync). */
+  /** Clears filter selections while preserving the current sort, then emits through the shared change path. */
   clearAll(): void {
-    this.selected = {};
+    this.selected = this.selected.sort ? { sort: this.selected.sort } : {};
     this.emitChange();
   }
 

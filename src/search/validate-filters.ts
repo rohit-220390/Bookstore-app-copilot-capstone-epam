@@ -7,11 +7,10 @@ import {
   type SortOption,
 } from '../catalog/filter-catalog.js';
 
-/** Raw, untrusted query-string values as received over HTTP. */
 export interface RawSearchFilters {
   category: string;
-  format?: string;
-  language?: string;
+  format?: string | string[];
+  language?: string | string[];
   publicationDate?: string;
   minRating?: string;
   sort?: string;
@@ -19,56 +18,70 @@ export interface RawSearchFilters {
 
 export interface ValidatedSearchFilters {
   category: BookCategory;
-  format?: BookFormat;
-  language?: BookLanguage;
+  format?: BookFormat[];
+  language?: BookLanguage[];
   publicationDate?: PublicationDateWindow;
   minRating?: MinRating;
   sort?: SortOption;
 }
 
-const VALID_CATEGORIES: BookCategory[] = ['fiction', 'non-fiction'];
-
-/** Category selects the entire result set, so an unrecognized value is a hard error rather than silently dropped. */
-function parseCategory(raw: string): BookCategory {
-  if (!VALID_CATEGORIES.includes(raw as BookCategory)) {
-    throw new Error(`Invalid category: ${raw}`);
-  }
-  return raw as BookCategory;
+export interface ValidationErrorShape {
+  code: 'INVALID_CATEGORY' | 'INVALID_FILTER' | 'INVALID_SORT' | 'INVALID_PAGE' | 'INVALID_LIMIT';
+  message: string;
+  field: string;
 }
 
-/**
- * Validates raw query filters against the category's Filter Option Catalog allow-list.
- * Unrecognized optional filter values are dropped (ignored) rather than causing a request failure.
- * Sort validation defaults to 'relevance' for unrecognized values (per DR-014).
- */
+export class SearchValidationError extends Error {
+  constructor(public readonly shape: ValidationErrorShape) {
+    super(shape.message);
+  }
+}
+
+function invalid(field: string, message: string, code: ValidationErrorShape['code'] = 'INVALID_FILTER'): never {
+  throw new SearchValidationError({ code, message, field });
+}
+
+const VALID_CATEGORIES: BookCategory[] = ['fiction', 'non-fiction'];
+
 export function validateFilters(raw: RawSearchFilters): ValidatedSearchFilters {
-  const category = parseCategory(raw.category);
+  if (!VALID_CATEGORIES.includes(raw.category as BookCategory)) {
+    invalid('category', 'Unsupported category', 'INVALID_CATEGORY');
+  }
+  const category = raw.category as BookCategory;
   const options = getFilterOptions(category);
   const sortOptions = getSortOptions(category);
-
   const result: ValidatedSearchFilters = { category };
 
-  if (raw.format && (options.format as string[]).includes(raw.format)) {
-    result.format = raw.format as BookFormat;
-  }
-  if (raw.language && (options.language as string[]).includes(raw.language)) {
-    result.language = raw.language as BookLanguage;
-  }
-  if (raw.publicationDate && (options.publicationDate as string[]).includes(raw.publicationDate)) {
+  const parseMulti = (rawValue: string | string[] | undefined, field: 'format' | 'language'): string[] => {
+    if (rawValue === undefined) return [];
+    const values = Array.isArray(rawValue) ? rawValue : [rawValue];
+    if (values.length > 4) invalid(field, `At most four ${field} values are allowed`);
+    const allowed = field === 'format' ? options.format as string[] : options.language as string[];
+    if (values.some((value) => !allowed.includes(value))) invalid(field, `Unsupported ${field} value`);
+    if (new Set(values).size !== values.length) invalid(field, `Duplicate ${field} value`);
+    return values;
+  };
+
+  const formats = parseMulti(raw.format, 'format');
+  const languages = parseMulti(raw.language, 'language');
+  if (formats.length) result.format = formats as BookFormat[];
+  if (languages.length) result.language = languages as BookLanguage[];
+
+  if (raw.publicationDate !== undefined) {
+    if (!(options.publicationDate as string[]).includes(raw.publicationDate)) {
+      invalid('publicationDate', 'Unsupported publication date value');
+    }
     result.publicationDate = raw.publicationDate as PublicationDateWindow;
   }
   if (raw.minRating !== undefined) {
-    const parsed = Number(raw.minRating);
-    if ((options.minRating as number[]).includes(parsed)) {
-      result.minRating = parsed as MinRating;
-    }
+    if (!/^(3|4)$/.test(raw.minRating)) invalid('minRating', 'Unsupported rating value');
+    result.minRating = Number(raw.minRating) as MinRating;
   }
-  // Sort validation: defaults to 'relevance' for unrecognized values (graceful degradation per DR-014)
-  if (raw.sort && sortOptions.includes(raw.sort as SortOption)) {
+  if (raw.sort !== undefined) {
+    if (!sortOptions.includes(raw.sort as SortOption)) invalid('sort', 'Unsupported sort value', 'INVALID_SORT');
     result.sort = raw.sort as SortOption;
-  } else if (raw.sort) {
-    result.sort = 'relevance'; // Default for invalid sort values
+  } else {
+    result.sort = 'relevance';
   }
-
   return result;
 }
